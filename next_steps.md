@@ -1,6 +1,6 @@
 # Next steps
 
-Everything pending, in priority order (updated 2026-11-01). This is the only task list;
+Everything pending, in priority order (updated 2026-11-29). This is the only task list;
 CLAUDE.md points here. Tiers: **P1** = next up; **P2** = needed for a usable product;
 **P3** = improvements; **P4** = later or optional.
 
@@ -72,6 +72,7 @@ Also done (2026-11-01, second round):
   question's results are never removed. Claude: Anthropic's context editing clears old
   tool results once input passes `CLAUDE_CLEAR_TOOL_RESULTS_AT_TOKENS` (20,000), keeping
   the newest 3 (checked live on Haiku 5.5). Both only matter once conversations exist.
+- **Formatters for every planned tool** (2026-11-07): see item 3.
 - **Shorter answers.** Length rules in `SYSTEM_PROMPT`. On four test questions: answer
   words -36%, output tokens -25%, cost -12% (output also counts hidden thinking, which the
   rule doesn't shorten).
@@ -83,7 +84,6 @@ Still to do:
 - **Thinking tokens.** Even at effort `low`, some answers spend most output tokens on
   hidden thinking (531 output tokens for a 73-word answer). Measure on the eval set
   before changing anything: less thinking may cost answer quality.
-- **New tools get formatters** from the start (item 3).
 - **Check the quality** of the shorter answers on the eval set (item 4).
 
 ## 2. App backend: users, conversations, API contract, UI events (P1)
@@ -177,51 +177,82 @@ reloaded conversation redraws the same way.
 
 ## 3. Agent tools (P2)
 
-Today `TOOLS` in `src/agent/tools.py` has only `search_players` and `get_fixtures`.
+`TOOLS` in `src/agent/tools.py` has `search_players`, `get_fixtures` and
+`get_head_to_head` (done 2026-11-29, checked live: Haiku calls it directly with club
+names, ~$0.0004 a question).
 
-How to add one (repeat per tool, test each before the next):
+How to add one (repeat per tool, test each before the next; `get_head_to_head` is the
+model to copy):
 
 1. Find the RPC's request/response messages in `proto/squadscout/v1/fpl.proto`. Use only
    the fields the model can fill sensibly (club *names*, not ids).
 2. In `tools.py`, add an `@tool async def name(...) -> str:` with typed arguments and a
    docstring written for the model: what it returns and **when to use it**.
-3. Body, copied from `search_players`: build the `pb.<Rpc>Request`, `await
-   _stub().<Rpc>(request, timeout=settings.grpc_timeout_s)`, return text; catch
-   `grpc.aio.AioRpcError` and return `_error(...)`.
-4. Add the function to `TOOLS` (the model and `ToolNode` both read that list).
-5. Add routing rules to `SYSTEM_PROMPT` in `graph.py` where useful.
-6. Check with `make chat-stream`: `tool_start` shows the right tool and arguments.
+3. Body: build the `pb.<Rpc>Request`, `await stub().<Rpc>(request,
+   timeout=settings.grpc_timeout_s)`, return `format.<formatter>(resp)` (see the table);
+   catch `grpc.aio.AioRpcError` and return `_error(...)`.
+4. Check without the model, from `langgraph_service/`: `uv run python -c "import asyncio,
+   sys; sys.path.insert(0, 'src'); from agent.tools import <name>;
+   print(asyncio.run(<name>.ainvoke({...})))"`, plus one bad argument (must return an
+   `ERROR ...` string, not a traceback).
+5. Add the function to `TOOLS` (the model and `ToolNode` both read that list).
+6. Add routing rules to `SYSTEM_PROMPT` in `graph.py` where useful (one line each).
+7. Check with `make chat-stream`: `tool_start` shows the right tool and arguments, and no
+   unneeded extra call; also re-run "How has Saka been playing?" (must not use the new tool).
 
-Planned tools:
+Planned tools (every formatter is written and unit-tested; only the tool is left):
 
-| Tool | RPC | Output |
+| Tool | RPC | Formatter (`format.`) |
 |---|---|---|
-| `get_head_to_head(team, opponent)` | GetHeadToHead | JSON (start here: simplest) |
-| `get_fixtures(team, next_n)` | GetFixtures, switch to `team_name` | JSON |
-| `get_player_form(player_id, last_n)` | GetPlayerRecentForm | JSON |
-| `get_manager_team(team_id)` | GetManagerTeam | compact formatter + `squad` UI event |
-| `find_players(position, max_price, sort_by)` | FindPlayers | formatter / top 5 |
-| `evaluate_transfers(team_id, out_ids, in_ids, max_hit)` | EvaluateTransfers | JSON or formatter |
-| `suggest_transfers(team_id, max_transfers, max_hit)` | SuggestTransfers | formatter + `squad` UI event with `changes` |
-| `get_transfer_trends(direction)` | GetTransferTrends | formatter |
-| `get_player_news(player_id)` | GetPlayerNews | JSON |
+| `get_head_to_head(team, opponent)` - **done** | GetHeadToHead | `head_to_head` |
+| `get_fixtures(team, next_n)` | GetFixtures, switch to `team_name` | `fixtures` (exists) |
+| `get_player_form(player_id, last_n)` | GetPlayerRecentForm | `player_form` |
+| `find_players(position, max_price, sort_by)` | FindPlayers | `find_players` (top 5) |
+| `get_transfer_trends(direction)` | GetTransferTrends | `transfer_trends` |
+| `get_player_news(player_id)` | GetPlayerNews | `player_news` |
+| `evaluate_transfers(out_ids, in_ids, max_hit)` | EvaluateTransfers | `evaluate_transfers` |
+| `suggest_transfers(max_transfers, max_hit)` | SuggestTransfers | `suggest_transfers` (top 3) + later a `squad` UI event with `changes` |
+
+Also written, for later tools: `player_fixtures` (GetPlayerFixtures), `team_news`
+(GetTeamNews). **`get_manager_team` is deferred:** the server already preloads the user's
+team (`agent/context.py`), so a tool would mostly make the model load it twice; add it
+only for looking at another manager's team (mini league, item 5).
 
 Details:
 
-- Big responses get a formatter in a new `src/agent/format.py` that keeps only what the
-  model needs (keep player ids). Rule of thumb: more than ~40 lines of JSON -> write a
-  formatter. Unit-test formatters in `tests/test_format.py` with hand-built protobuf
+- Formatters live in `src/agent/format.py` and keep only what the model needs (always
+  keep player ids). Unit-test new ones in `tests/test_format.py` with hand-built protobuf
   messages.
 - Enums: the model passes words (`Literal["goalkeeper", ...]`), the tool maps them to
   `pb.POSITION_*` / `pb.PLAYER_SORT_*` / `pb.TRANSFER_DIRECTION_*`; unknown word ->
   `ERROR: ...` string.
 - `max_hit` is `optional` in the proto (unset = no limit, 0 = free transfers only): only
   pass it when not `None`.
-- Tools needing the user's team id or league take it from the graph state (the `users`
-  row, item 2), not from the model.
+- Tools needing the user's team id take it from the graph state, not from the model:
+  `team_id: Annotated[int | None, InjectedState("fpl_team_id")]` (`langgraph.prebuilt`);
+  `ToolNode` fills it and it is left out of the schema the model sees. `None` -> return an
+  `ERROR: ...` string so the model asks for the team. (`fpl_team_id` is in the state today;
+  later it comes from the `users` row, item 2.)
 - Leave out `GetPlayerGameweekStats`, `GetPlayerFixtures`, `GetTeamNews` and the
   `current_squad_ids` overrides for now.
-- Fix stale comments in `tools.py` ("Go service", "get_fixtures unimplemented").
+- After `get_player_form` exists: delete `get_player_gameweek_stats` from `tools.py`, and
+  `_to_json` once nothing uses it (`tests/test_format.py` imports it for a size test;
+  change that test too).
+- Watch vLLM's budget: every tool's schema is sent on every call. After ~4 more tools,
+  check input tokens with `LLM_PROVIDER=vllm` against `VLLM_CONTEXT_BUDGET_TOKENS`.
+- Optional: log the tool names per chat turn in `agent/usage.py`; today the log shows
+  only call counts and tokens, so `make chat-stream` is needed to see which tool ran.
+
+Follow-ups found while adding `get_head_to_head`:
+
+- **Departed players in match events.** `MatchEvent.player_id` ("his id today, if he's
+  still in the Premier League") is still set for players FPL lists with status `u` (left
+  or on loan, see the CLAUDE.md gotcha). Harmless while the formatter hides event ids;
+  apply the same `status != "u"` rule when it matters.
+- **Guardian feed: 403 Forbidden** on 2026-11-29 (`news/feeds.py`; the other feeds were
+  fine). Check with one `curl` using the service's User-Agent: if it keeps failing, drop
+  it or use the Guardian Open Platform API (official, free key). Don't disguise the
+  client as a browser to get past it.
 
 ## 4. Eval set (P2)
 

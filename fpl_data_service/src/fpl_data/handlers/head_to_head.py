@@ -63,7 +63,7 @@ class HeadToHeadHandlers(ServiceBase):
     def _players(
         self, meetings: list[Result], ids: dict[int, int], clubs: set[int]
     ) -> list[pb.HeadToHeadPlayer]:
-        """Today's players at either club who scored or assisted in these meetings."""
+        """Today's available players at either club who scored or assisted in these meetings."""
         totals = head_to_head.contributions(meetings)
         code_of = {player_id: code for code, player_id in ids.items()}  # today's id -> lasting code
         rows = players.players_by_id(self.store, [ids[code] for code in totals if code in ids])
@@ -76,7 +76,7 @@ class HeadToHeadHandlers(ServiceBase):
                 assists=totals[code_of[p.id]][1],
             )
             for p in rows.values()
-            if p.team_id in clubs
+            if p.team_id in clubs and p.status != "u"
         ]
         found.sort(key=lambda x: (-(x.goals + x.assists), -x.goals, x.web_name))
         return found[:MAX_PLAYERS]

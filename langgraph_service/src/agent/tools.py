@@ -68,8 +68,8 @@ async def search_players(name: str) -> str:
 
     Use this first whenever the user mentions a player, to get the player's id,
     team, position, price, season stats, form, availability and injury news, and
-    what other managers are doing with him. Partial names work (e.g. "saka",
-    "salah"). Returns up to 5 matches.
+    what other managers are doing with him. Partial names work (e.g. "saka").
+    Returns up to 5 matches.
     """
     try:
         # `await` pauses here until the data service replies (or the timeout
@@ -99,6 +99,27 @@ async def get_fixtures(team_id: int, next_n: int = 5) -> str:
 
 
 @tool
+async def get_head_to_head(team: str, opponent: str) -> str:
+    """Returns past Premier League meetings of two clubs (this season and
+    up to 5 before it): the overall record, the latest results with scorers,
+    and current players with the most goals and assists in these meetings.
+
+    Use it for questions about the history of a fixture, e.g. "How does Arsenal usually
+    do against Liverpool?", or whether a player tends to score against a particular opponent.
+    Arguments are: club names, e.g. "Arsenal", "Man City", "Spurs";
+    the first club's side is the one the results are reported from.
+    """
+    try:
+        resp = await stub().GetHeadToHead(
+            pb.GetHeadToHeadRequest(team_name=team, opponent_team_name=opponent),
+            timeout=settings.grpc_timeout_s,
+        )
+        return format.head_to_head(resp)
+    except grpc.aio.AioRpcError as err:
+        return _error(f"fetching head to head for teams {team} vs {opponent}", err)
+
+
+@tool
 async def get_player_gameweek_stats(player_id: int, gameweek: int) -> str:
     """Get one player's stats for a single gameweek: minutes, goals, assists,
     clean sheets, bonus, FPL points, xG and xA.
@@ -121,4 +142,5 @@ async def get_player_gameweek_stats(player_id: int, gameweek: int) -> str:
 # model to promise a lookup it never makes (a recent-form tool will replace it).
 # The tool list must not change during a conversation: it is the first part of
 # every request, so changing it would throw away Claude's prompt cache.
-TOOLS = [search_players, get_fixtures]
+# tools that take club names (get_head_to_head) don't need a search_players call first.
+TOOLS = [search_players, get_fixtures, get_head_to_head]

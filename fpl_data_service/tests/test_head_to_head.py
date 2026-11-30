@@ -102,6 +102,18 @@ async def test_the_players_today_who_scored_or_assisted(h2h_service):
     assert totals == sorted(totals, reverse=True)
 
 
+async def test_players_who_have_left_are_left_out(h2h_service):
+    h2h_service.store.conn.execute("UPDATE players SET status = 'u' WHERE id = 12")
+
+    r = await h2h_service.get_head_to_head(pb.GetHeadToHeadRequest(team_id=1, opponent_team_id=14))
+
+    assert "Saka" not in [p.web_name for p in r.players]
+    assert r.record.played == 4
+    assert any(
+        e.kind == "goal" and e.player_name == "Saka" for match in r.matches for e in match.events
+    )
+
+
 async def test_this_seasons_meeting_counts_and_absent_seasons_are_noted(h2h_service):
     r = await h2h_service.get_head_to_head(
         pb.GetHeadToHeadRequest(team_name="Arsenal", opponent_team_name="Sunderland")

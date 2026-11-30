@@ -433,7 +433,8 @@ message HeadToHeadRecord {
 }
 
 // A player at either club today who scored or assisted in these meetings
-// (perhaps for another club).
+// (perhaps for another club). Players who have left, or are on loan elsewhere
+// (FPL status "u"), are left out.
 message HeadToHeadPlayer {
   int32 player_id = 1;
   string web_name = 2;
