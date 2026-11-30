@@ -154,6 +154,13 @@ Two design rules hold throughout:
   optimizer to call thousands of times.
 - **Arithmetic happens in the data service, not in the model.** Budgets, hits, selling prices,
   totals and rule checks are all computed here, because a 3B model gets sums wrong.
+- **The model reasons; the data service supplies candidates and checks.** The FPL judgment
+  (what the news means, fixture swings past the projection horizon, chips, squad
+  structure, the user's appetite for risk, the captain) is the model's job. The search
+  over every player, the squad rules and the numbers are the data service's:
+  `SuggestTransfers` gives the model a shortlist, and every transfer the model recommends
+  goes through `EvaluateTransfers` before it reaches the user. (Planned: `next_steps.md`
+  item 3b.)
 
 ---
 
@@ -607,7 +614,7 @@ flowchart LR
     q1 --> mt
     q1 -. optional .-> rf
     q2 --> st
-    q2 -. "or by hand" .-> mt --> fp --> et
+    q2 -. "model reviews, may propose its own" .-> mt --> fp --> et
     q3 --> mt
     q3 --> sp --> et
     q4 --> mt
@@ -616,6 +623,11 @@ flowchart LR
     q7 --> pf
     q7 --> gf
 ```
+
+For "what transfers should I make?" the plan is a loop, not one call: `SuggestTransfers`
+gives a shortlist, the model weighs it against news, later fixtures, chips and what the
+user wants (and may come up with its own idea), and `EvaluateTransfers` checks whatever
+it recommends before the answer goes out.
 
 All 13 RPCs:
 

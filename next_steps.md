@@ -14,12 +14,13 @@ frontend can be built against them.
 |---|---|---|---|
 | 1 | Cost: usage logging, prompt caching, smaller prompts (partly done) | P1 | langgraph_service |
 | 2 | App backend: users, conversations, API contract and UI events | P1 | langgraph_service (new app DB) |
-| 3 | Agent tools for the existing RPCs | P2 | langgraph_service |
-| 4 | Eval set for the agent | P2 | langgraph_service |
+| 3 | Agent tools for the existing RPCs (only the 2 transfer tools left) | P2 | langgraph_service |
+| 3b | Agent strategy: the model reasons, code supplies candidates and checks | P2 | both services |
+| 4 | Eval set for the agent, plus a backtest of transfer advice | P2 | langgraph_service |
 | 5 | Mini league (one per user) | P2 | both services |
 | 6 | Remove or rethink the nudge node | P2 | langgraph_service |
 | 7 | Real login (replaces anonymous users) | P2 | langgraph_service |
-| 8 | Lineup-aware captain pick | P3 | fpl_data_service |
+| 8 | Lineup-aware captain candidates (input for the model's pick, item 3b) | P3 | fpl_data_service |
 | 9 | Season rollover | P3 | fpl_data_service |
 | 10 | Dockerfiles + docker-compose for both services and the app DB | P3 | infrastructure |
 | 11 | Resilience tests (kill the data service mid-query) | P3 | both |
@@ -35,6 +36,8 @@ makes a small local model usable (its 4,096-token context is the limit there). 2
 base everything else stands on (follow-ups, remembered team, history, the frontend's
 contract, mini league, login). 3 adds the tools that make the agent useful; 1 and 2
 first means each new tool is built on the final shapes (formatters, caching, events).
+3b is the direction for the agent's advice (see there): the model does the FPL thinking,
+the data service supplies candidates and checks every recommendation.
 
 ---
 
@@ -177,11 +180,13 @@ reloaded conversation redraws the same way.
 
 ## 3. Agent tools (P2)
 
-`TOOLS` in `src/agent/tools.py` has `search_players`, `get_fixtures`, `get_head_to_head`
-and `get_player_form`, all checked live on 2026-11-29. The club tools take names, and
-Haiku calls them directly (~$0.0004 a question). `get_player_form` chains after
+`TOOLS` in `src/agent/tools.py` has 7 tools, all checked live on 2026-11-29:
+`search_players`, `get_fixtures`, `get_head_to_head`, `get_player_form`,
+`get_player_news`, `find_players` and `get_transfer_trends`. The club tools take names,
+and Haiku calls them directly (~$0.0004 a question). The player tools chain after
 `search_players` (3 model calls), and "How has Saka been playing?" still uses
-`search_players` only.
+`search_players` only. Only the two transfer tools are left (the owner implements them).
+`tests/test_tools.py` checks each tool's request and error path with a fake stub.
 
 How to add one (repeat per tool, test each before the next; `get_head_to_head` is the
 model to copy):
@@ -209,11 +214,16 @@ Planned tools (every formatter is written and unit-tested; only the tool is left
 | `get_head_to_head(team, opponent)` - **done** | GetHeadToHead | `head_to_head` |
 | `get_fixtures(team, next_n)` - **done** | GetFixtures by `team_name` | `fixtures` |
 | `get_player_form(player_id, last_n)` - **done** | GetPlayerRecentForm | `player_form` |
-| `find_players(position, max_price, sort_by)` | FindPlayers | `find_players` (top 5) |
-| `get_transfer_trends(direction)` | GetTransferTrends | `transfer_trends` |
-| `get_player_news(player_id)` | GetPlayerNews | `player_news` |
-| `evaluate_transfers(out_ids, in_ids, max_hit)` | EvaluateTransfers | `evaluate_transfers` |
-| `suggest_transfers(max_transfers, max_hit)` | SuggestTransfers | `suggest_transfers` (top 3) + later a `squad` UI event with `changes` |
+| `get_player_news(player_id)` - **done** | GetPlayerNews | `player_news` |
+| `find_players(position, max_price, sort_by)` - **done** | FindPlayers | `find_players` (top 5) |
+| `get_transfer_trends(direction)` - **done** | GetTransferTrends | `transfer_trends` |
+| `evaluate_transfers(out_ids, in_ids, max_hit, horizon)` | EvaluateTransfers | `evaluate_transfers` |
+| `suggest_transfers(max_transfers, max_hit, horizon)` | SuggestTransfers | `suggest_transfers` (top 3) + later a `squad` UI event with `changes` |
+
+Both transfer tools take `horizon` (gameweeks to project over; the RPC's default is 5, at
+most 10) so "over the next 3 weeks" can be passed through. They are the two halves of the
+strategy in item 3b: `suggest_transfers` gives candidates, `evaluate_transfers` checks
+whatever the model ends up recommending.
 
 Also written, for later tools: `player_fixtures` (GetPlayerFixtures), `team_news`
 (GetTeamNews). **`get_manager_team` is deferred:** the server already preloads the user's
@@ -226,8 +236,9 @@ Details:
   keep player ids). Unit-test new ones in `tests/test_format.py` with hand-built protobuf
   messages.
 - Enums: the model passes words (`Literal["goalkeeper", ...]`), the tool maps them to
-  `pb.POSITION_*` / `pb.PLAYER_SORT_*` / `pb.TRANSFER_DIRECTION_*`; unknown word ->
-  `ERROR: ...` string.
+  `pb.POSITION_*` / `pb.PLAYER_SORT_*` / `pb.TRANSFER_DIRECTION_*` with a dict. LangChain
+  checks `Literal` arguments before the function runs, so an unknown word never reaches
+  the tool: `ToolNode` sends the model the allowed words instead (tested).
 - `max_hit` is `optional` in the proto (unset = no limit, 0 = free transfers only): only
   pass it when not `None`.
 - Tools needing the user's team id take it from the graph state, not from the model:
@@ -237,8 +248,15 @@ Details:
   later it comes from the `users` row, item 2.)
 - Leave out `GetPlayerGameweekStats`, `GetPlayerFixtures`, `GetTeamNews` and the
   `current_squad_ids` overrides for now.
-- Watch vLLM's budget: every tool's schema is sent on every call. After ~4 more tools,
-  check input tokens with `LLM_PROVIDER=vllm` against `VLLM_CONTEXT_BUDGET_TOKENS`.
+- **vLLM budget doesn't count the tools (to fix before using vLLM again).** The 7 tool
+  schemas are ~4,600 characters (~1,150 tokens) and the system prompt ~510 tokens, sent on
+  every call. `graph.agent_node` subtracts only the system prompt from
+  `VLLM_CONTEXT_BUDGET_TOKENS` (2,500), so a full request can reach ~3,650 tokens of a
+  4,096-token window, leaving ~450 for the answer. Subtract the tool schemas too
+  (`convert_to_openai_tool` on `TOOLS`, measured once at startup), and consider giving the
+  local model fewer tools.
+- `find_players` doesn't pass `exclude_squad_of_team_id` yet: add it with the
+  `InjectedState` team id once the transfer tools use that pattern.
 - Optional: log the tool names per chat turn in `agent/usage.py`; today the log shows
   only call counts and tokens, so `make chat-stream` is needed to see which tool ran.
 
@@ -260,7 +278,64 @@ Follow-ups found while adding `get_head_to_head` and `get_fixtures`:
   it or use the Guardian Open Platform API (official, free key). Don't disguise the
   client as a browser to get past it.
 
-## 4. Eval set (P2)
+## 3b. Agent strategy: the model reasons, code supplies candidates and checks (P2)
+
+The goal: a user asks "what changes should I make to maximise points over the next 3-5
+weeks?" and gets advice a good FPL player would give. Neither half can do that alone.
+
+**What the model is for (its judgment is the point, not a fallback):** reading news in
+context ("trained fully", "likely rotated before Europe"); planning past the projection
+horizon (fixture swings, rolling a free transfer, chip timing: wildcard, free hit, bench
+boost, triple captain); squad structure (double-ups, a bench that never plays, unused
+money); the user's situation (chasing or protecting rank, differentials vs template,
+appetite for hits); weighing conflicting signals (projection vs price rise vs fixtures);
+and choosing the captain (safe vs differential), with reasons.
+
+**What code is for:** exhaustive search over ~675 players and legal combinations, squad
+rules, money, hits, the best-eleven arithmetic, and current facts. The projection is
+deliberately simple and only modestly better than a recent average (CLAUDE.md), so it is
+a starting point, not the answer. The model's own football knowledge is a season or more
+old (left alone, it would suggest players who have left the league), and it only sees the
+few players its tools return, so it must not be the source of candidates or numbers.
+
+**The loop: the model proposes, code checks.**
+
+1. `suggest_transfers` gives a **shortlist** of legal, ranked candidates.
+2. The model reviews them against news (`get_player_news` for the players involved),
+   fixtures beyond the horizon (`get_fixtures`), chips, structure and the user's stated
+   preferences. It may prefer another candidate or propose its own (e.g. sell a week early).
+3. **Every transfer it recommends is checked with `evaluate_transfers` first**, and the
+   answer quotes those numbers (legal, bank after, hit, projected gain). A recommendation
+   without a check is a bug.
+4. Captain: the model picks from the projections (and later item 8's candidates),
+   fixtures, news and ownership, and explains the choice.
+
+**Work, in order:**
+
+- **System prompt: a short strategy section** for team-advice questions (the loop above,
+  in a few lines). It's a recipe, not a list of tools, so the model doesn't wander
+  through ten lookups. Keep it stable (it's part of the cached prefix).
+- **Current squad:** FPL only shows the squad as of the last deadline. If the user
+  mentions transfers already made, the model asks for (or uses) the current squad, and
+  the transfer tools pass `current_squad_ids` / `current_bank` /
+  `free_transfers_available`. Until then, the answer says which squad it's based on.
+- **A varied shortlist (data service).** In a live run (November 2026), all of the top 5
+  `SuggestTransfers` results brought in the same two players. To choose, the model needs
+  genuinely different options: e.g. the best per number of transfers, at least one
+  no-hit option, at most N suggestions sharing the same incoming player. Add as a
+  request option or the default; keep the best-first order and the agreement test with
+  `EvaluateTransfers`.
+- **More thinking for strategic questions.** Haiku at effort `low` suits lookups.
+  Planning questions may deserve a higher effort or a bigger model: compare on the eval
+  set (item 4) before choosing, then consider routing by question type (cost: item 1).
+- **Chips:** `GetManagerTeam` already lists the chips left; the projection by gameweek
+  (`Projection.gameweeks`, with `matches` 0/2 for blank/double weeks) is what chip timing
+  needs. Check the formatters show enough of it once the loop works.
+
+**Measure it, don't assume it** (item 4): whether the model's choices beat simply taking
+the top suggestion is an empirical question.
+
+## 4. Eval set and backtest (P2)
 
 10-20 questions run against the live stack: the five manager questions in README,
 player questions, a head-to-head question, a follow-up pair (tests memory), a
@@ -268,6 +343,20 @@ play-style variation ("I'm happy to take a hit"), an off-topic one. Check: the r
 tools and arguments; numbers in the answer appear in tool output; nothing invented;
 off-topic refused. Record tokens and cost per question (item 1) so quality and cost are
 compared together across changes.
+
+Strategy questions (item 3b): "what changes should I make to maximise points over the
+next 3-5 weeks?", the same with "no hits" and "next 3 weeks", "I already transferred X
+for Y", "who should I captain?", "should I use my wildcard now?". Extra checks: every
+recommended transfer went through `evaluate_transfers`; the horizon and hit limit the
+user gave were passed on; the answer gives reasons, not just names.
+
+**Backtest of transfer advice:** take saved squads at past deadlines (the testdata teams,
+or a few real teams cached in `manager_teams`), produce advice as it would have been then
+(only data up to that deadline), and score the recommended transfers and captain by the
+real points that followed. Compare: top `SuggestTransfers` result vs the model's choice
+vs no transfer. Same idea as the projection backtest (gameweeks 4-6). This tells us
+whether the model's reasoning adds points, and is how a bigger model or higher effort
+earns its cost.
 
 ## 5. Mini league, one per user (P2)
 
@@ -294,7 +383,8 @@ anonymous users can be upgraded. Don't build password handling.
 
 ## 8-12. Data service and infrastructure (P3)
 
-- **Captain pick:** lineup-aware, using projections (who to captain, with the vice).
+- **Captain candidates:** lineup-aware (only players who would start), the top few by
+  projection with the vice, as input for the model's pick (item 3b), not a final answer.
 - **Season rollover:** player and team ids change each summer; the history tables already
   use lasting `code`s, the rest of the cache needs a clean switch-over.
 - **Docker:** Dockerfiles for both services; docker-compose with the app DB (vLLM, if

@@ -96,6 +96,13 @@ The core idea of an "agent" is this loop:
 **model → (maybe tools → model)\* → answer**. The model decides; the code
 carries it out.
 
+For advice ("what transfers should I make?") the same loop splits the work: the
+model does the FPL thinking (what the news means, which fixtures matter, whether a
+hit is worth it, who to captain), while the data service does what a model is bad
+at: searching every player, checking the squad rules and doing the sums. In short,
+the model proposes and the code checks: every transfer it recommends is run through
+`EvaluateTransfers` first.
+
 ---
 
 ## 3. Directory by directory

@@ -165,6 +165,8 @@ legacy/                           the original Go data service (not built or run
 - [x] Real purchase prices for original-squad players; the manager can override the squad/bank; the free-transfer rule checked against 61 real teams
 - [x] Press news (RSS + Google News) with stored snippets, topic tags and a hand-labeled evaluation set
 - [x] Rate-limit handling (honours Retry-After), parallel fetching, one log line per RPC
-- [ ] Agent tools for the new RPCs, with compact output for the 4k-token model
-- [ ] Eval set of 10-20 questions against the live stack
+- [x] Agent tools for player search, fixtures, head to head, recent form, news, finding players and transfer trends, with compact text output
+- [ ] Agent tools for evaluating and suggesting transfers
+- [ ] Agent strategy: the model reasons about the suggestions (news, later fixtures, chips, the user's preferences) and every transfer it recommends is checked by `EvaluateTransfers`
+- [ ] Eval set of 10-20 questions against the live stack, and a backtest of transfer advice against real points
 - [ ] Try `Qwen3-4B-AWQ`; streaming UI; resilience tests; docker-compose

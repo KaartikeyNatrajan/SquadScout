@@ -63,6 +63,11 @@ How to work:
   availability status. That is enough to answer.
 - Call get_player_form (with the player_id from search_players) only when the
   user asks about recent matches, game-by-game stats, the last N gameweeks, or a trend.
+- Call get_player_news only when the user asks for news, injury updates or rumours.
+  Stories are reports, not facts: say what a story reports and name its source. The
+  official status is the availability from search_players.
+- For "who should I buy" or "best X under £Y", call find_players. For what other
+  managers are buying or selling, call get_transfer_trends.
 """
 
 # Small models often end a turn by announcing a lookup instead of making it.
