@@ -76,17 +76,30 @@ def _availability(p: pb.Player) -> str:
 
 
 def fixtures(response: pb.GetFixturesResponse) -> str:
-    """One line per fixture, soonest first."""
+    """A header naming the club, then one line per fixture, soonest first, e.g.:
+
+    Arsenal's next fixtures (past meetings are from Arsenal's side):
+    GW13 2026-12-02 20:15 UTC: Brentford (home, difficulty 4) v Arsenal (away, difficulty 4).
+    Past meetings: last 10 PL meetings since 2021-22: W6 D3 L1, goals 16-8; ...
+    """
     if not response.fixtures:
         return "No fixtures left."
-    return "\n".join(fixture(f) for f in response.fixtures)
+    lines = "\n".join(fixture(f, from_team=bool(response.team_name)) for f in response.fixtures)
+    if not response.team_name:
+        # A data service from before team_name existed: each line is from the home team's side.
+        return lines
+    team = response.team_name
+    return f"{team}'s next fixtures (past meetings are from {team}'s side):\n{lines}"
 
 
-def fixture(f: pb.Fixture) -> str:
+def fixture(f: pb.Fixture, from_team: bool = False) -> str:
     """One fixture on one line, e.g.:
 
     GW10 2026-11-07 15:00 UTC: Arsenal (home, difficulty 2) v Hull City (away, difficulty 5).
     Past meetings, from Arsenal's side: no Premier League meetings since 2021-22
+
+    from_team=True: the head-to-head line is from the requested club's side, which the
+    header in fixtures() names, so the line says only "Past meetings: ...".
     """
     when = f.kickoff_time[:16].replace("T", " ") + " UTC" if f.kickoff_time else "date not set"
     line = (
@@ -98,7 +111,8 @@ def fixture(f: pb.Fixture) -> str:
         state = "result" if f.finished else "in progress"
         line += f". {state}: {f.home_score}-{f.away_score}"
     if f.head_to_head:
-        line += f". Past meetings, from {f.home_team_name}'s side: {f.head_to_head}"
+        side = "" if from_team else f", from {f.home_team_name}'s side"
+        line += f". Past meetings{side}: {f.head_to_head}"
     return line
 
 

@@ -150,14 +150,16 @@ async def test_bad_requests(service, request_fields, message):
 
 
 async def test_fixtures_carry_a_head_to_head_line(h2h_service):
-    fixtures = (await h2h_service.get_fixtures(pb.GetFixturesRequest(team_name="Arsenal"))).fixtures
+    resp = await h2h_service.get_fixtures(pb.GetFixturesRequest(team_name="Ars"))
+    fixtures = resp.fixtures
     v_liverpool = next(
         f for f in fixtures if {f.home_team_name, f.away_team_name} == {"Arsenal", "Liverpool"}
     )
-    # From the home team's side: Liverpool host Arsenal in gameweek 9.
+    # From the requested team's side i.e. Arsenal even though Liverpool host Arsenal in gameweek 9.
     assert v_liverpool.head_to_head.startswith(
-        "last 4 PL meetings since 2021-22: W1 D3 L0, goals 5-4"
+        "last 4 PL meetings since 2021-22: W0 D3 L1, goals 4-5"
     )
+    assert (resp.team_id, resp.team_name) == (1, "Arsenal")
 
     player = await h2h_service.get_player_fixtures(
         pb.GetPlayerFixturesRequest(player_id=12, next_n=10)

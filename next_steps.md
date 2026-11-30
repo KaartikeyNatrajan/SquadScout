@@ -178,8 +178,8 @@ reloaded conversation redraws the same way.
 ## 3. Agent tools (P2)
 
 `TOOLS` in `src/agent/tools.py` has `search_players`, `get_fixtures` and
-`get_head_to_head` (done 2026-11-29, checked live: Haiku calls it directly with club
-names, ~$0.0004 a question).
+`get_head_to_head`. Both club tools take names and were checked live on 2026-11-29: Haiku
+calls them directly, without a `search_players` call first (~$0.0004 a question).
 
 How to add one (repeat per tool, test each before the next; `get_head_to_head` is the
 model to copy):
@@ -205,7 +205,7 @@ Planned tools (every formatter is written and unit-tested; only the tool is left
 | Tool | RPC | Formatter (`format.`) |
 |---|---|---|
 | `get_head_to_head(team, opponent)` - **done** | GetHeadToHead | `head_to_head` |
-| `get_fixtures(team, next_n)` | GetFixtures, switch to `team_name` | `fixtures` (exists) |
+| `get_fixtures(team, next_n)` - **done** | GetFixtures by `team_name` | `fixtures` |
 | `get_player_form(player_id, last_n)` | GetPlayerRecentForm | `player_form` |
 | `find_players(position, max_price, sort_by)` | FindPlayers | `find_players` (top 5) |
 | `get_transfer_trends(direction)` | GetTransferTrends | `transfer_trends` |
@@ -243,7 +243,14 @@ Details:
 - Optional: log the tool names per chat turn in `agent/usage.py`; today the log shows
   only call counts and tokens, so `make chat-stream` is needed to see which tool ran.
 
-Follow-ups found while adding `get_head_to_head`:
+Follow-ups found while adding `get_head_to_head` and `get_fixtures`:
+
+- **Done (2026-11-29): head-to-head line from the requested club's side.** `GetFixtures`
+  used to write `Fixture.head_to_head` from the home team's side, so the model had to
+  flip W/L and goals for away games. Now it's from the requested club's side, and
+  `GetFixturesResponse.team_id`/`team_name` (new fields 2, 3) say which club that is.
+  The field's meaning changed, which was OK only because this repo's formatter is its only
+  reader; `format.fixtures` still labels lines by the home team if `team_name` is empty.
 
 - **Departed players in match events.** `MatchEvent.player_id` ("his id today, if he's
   still in the Premier League") is still set for players FPL lists with status `u` (left

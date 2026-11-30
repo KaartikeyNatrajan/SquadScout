@@ -83,6 +83,38 @@ def test_fixture_line_with_head_to_head():
     )
 
 
+def test_fixtures_name_the_requested_club_once_in_a_header():
+    # Arsenal away: the data service writes the record from Arsenal's side (team_name),
+    # not the home team's, so the header names Arsenal and the line has no side of its own.
+    away = pb.Fixture(
+        gameweek=13,
+        kickoff_time="2026-12-02T20:15:00Z",
+        home_team_name="Brentford",
+        away_team_name="Arsenal",
+        home_difficulty=4,
+        away_difficulty=4,
+        head_to_head="last 10 PL meetings since 2021-22: W6 D3 L1",
+    )
+    response = pb.GetFixturesResponse(fixtures=[away], team_id=1, team_name="Arsenal")
+
+    assert format.fixtures(response).splitlines() == [
+        "Arsenal's next fixtures (past meetings are from Arsenal's side):",
+        (
+            "GW13 2026-12-02 20:15 UTC: Brentford (home, difficulty 4) v Arsenal (away, difficulty 4)"
+            ". Past meetings: last 10 PL meetings since 2021-22: W6 D3 L1"
+        ),
+    ]
+
+
+def test_fixtures_from_an_older_data_service_keep_the_home_side_label():
+    # No team_name: the line is from the home team's side, as before, and says so.
+    f = pb.Fixture(home_team_name="Brentford", away_team_name="Arsenal", head_to_head="W1 D3 L6")
+
+    assert "Past meetings, from Brentford's side: W1 D3 L6" in format.fixtures(
+        pb.GetFixturesResponse(fixtures=[f])
+    )
+
+
 def test_fixture_scores_show_whether_finished():
     live = pb.Fixture(
         gameweek=9, home_team_name="Liverpool", away_team_name="Arsenal", home_score=0, away_score=1

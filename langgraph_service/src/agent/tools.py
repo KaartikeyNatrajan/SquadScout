@@ -83,19 +83,24 @@ async def search_players(name: str) -> str:
 
 
 @tool
-async def get_fixtures(team_id: int, next_n: int = 5) -> str:
-    """Get upcoming fixtures for a Premier League team, with difficulty ratings (1 easy - 5 hard).
+async def get_fixtures(team: str, next_n: int = 5) -> str:
+    """Get upcoming fixtures for a Premier League team, with difficulty ratings (1 easy - 5 hard)
+    and recent record for each opponent.
 
-    team_id comes from search_players results. Use this for questions about
-    upcoming matches, fixture difficulty, or whether to transfer a player in or out.
+    Use this for questions about upcoming matches, fixture difficulty, or whether to transfer a
+    player in or out.
+    Arguments are: the club's name as the user wrote it, or as search_players showed it (e.g.
+    "Arsenal", "Man City", "Spurs"), and next_n for how many fixtures (default 5).
     """
+    # 0 means "all remaining" (~30 fixtures) in the data service; keep the result small.
+    next_n = max(1, min(next_n, 10))
     try:
         resp = await stub().GetFixtures(
-            pb.GetFixturesRequest(team_id=team_id, next_n=next_n), timeout=settings.grpc_timeout_s
+            pb.GetFixturesRequest(team_name=team, next_n=next_n), timeout=settings.grpc_timeout_s
         )
         return format.fixtures(resp)
     except grpc.aio.AioRpcError as err:
-        return _error(f"fetching fixtures for team {team_id}", err)
+        return _error(f"fetching fixtures for team {team}", err)
 
 
 @tool

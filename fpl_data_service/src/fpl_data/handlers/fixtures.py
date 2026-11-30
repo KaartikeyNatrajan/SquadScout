@@ -10,17 +10,18 @@ from squadscout.v1 import fpl_pb2 as pb
 class FixtureHandlers(ServiceBase):
     async def get_fixtures(self, request: pb.GetFixturesRequest) -> pb.GetFixturesResponse:
         """A team's next fixtures, soonest first, each with the two clubs' recent
-        head-to-head record. The team is given by team_id or team_name.
-        next_n = 0 means all remaining fixtures."""
+        head-to-head record from the requested team's side. The team is given by team_id or
+        team_name. next_n = 0 means all remaining fixtures."""
         team = self.lookup_team(request.team_id, request.team_name)
         rows = fixtures.upcoming_fixtures(self.store, team.id, request.next_n)
         lines = SummaryLines(self.store)
         found = []
         for r in rows:
+            opponent_id = r.away_team_id if r.home_team_id == team.id else r.home_team_id
             fixture = convert.to_fixture(r)
-            fixture.head_to_head = lines.line(r.home_team_id, r.away_team_id)
+            fixture.head_to_head = lines.line(team.id, opponent_id)
             found.append(fixture)
-        return pb.GetFixturesResponse(fixtures=found)
+        return pb.GetFixturesResponse(fixtures=found, team_id=team.id, team_name=team.name)
 
     async def get_player_fixtures(
         self, request: pb.GetPlayerFixturesRequest

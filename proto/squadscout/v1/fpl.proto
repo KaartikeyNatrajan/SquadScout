@@ -175,8 +175,9 @@ message Fixture {
   // "optional" lets the reader tell "not set" (match not played) apart from 0.
   optional int32 home_score = 11;
   optional int32 away_score = 12;
-  // Past meetings in one line, from the home team's side, e.g. "last 6 PL meetings
-  // since 2021-22: W3 D1 L2, goals 9-7; last: W 2-1 at home (2026-02-12)".
+  // Past meetings in one line, from the side of the club the request named
+  // (GetFixturesResponse.team_name), e.g. "last 6 PL meetings since 2021-22:
+  // W3 D1 L2, goals 9-7; last: W 2-1 at home (2026-02-12)".
   // Only filled by GetFixtures, for unplayed fixtures.
   string head_to_head = 13;
 }
@@ -191,6 +192,10 @@ message GetFixturesRequest {
 
 message GetFixturesResponse {
   repeated Fixture fixtures = 1;  // soonest first
+  // The club the request named, as the service resolved it: head_to_head on
+  // each fixture is from this club's side.
+  int32 team_id = 2;
+  string team_name = 3;  // its FPL name, e.g. "Spurs" (however the request spelled it)
 }
 
 // One upcoming fixture seen from one team's side, so the reader doesn't have

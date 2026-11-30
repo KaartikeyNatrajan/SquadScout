@@ -39,12 +39,12 @@ vllm: ## Start vLLM on :8000 (see infrastructure/vllm/vllm_start.sh)
 > bash infrastructure/vllm/vllm_start.sh
 
 chat: ## Send a test question: make chat Q="How is Saka doing?"
-> curl -s localhost:8080/chat -H 'content-type: application/json' \
->   -d '{"message": "$(or $(Q),How has Saka been playing?)"}' | python3 -m json.tool
+> python3 -c 'import json, os; print(json.dumps({"message": os.environ.get("Q") or "How has Saka been playing?"}))' \
+>   | curl -s localhost:8080/chat -H 'content-type: application/json' -d @- | python3 -m json.tool
 
 chat-stream: ## Same, streamed as server-sent events
-> curl -sN localhost:8080/chat/stream -H 'content-type: application/json' \
->   -d '{"message": "$(or $(Q),How has Saka been playing?)"}'
+> python3 -c 'import json, os; print(json.dumps({"message": os.environ.get("Q") or "How has Saka been playing?"}))' \
+>   | curl -sN localhost:8080/chat/stream -H 'content-type: application/json' -d @-
 
 grpc-list: ## List gRPC methods (needs grpcurl)
 > grpcurl -plaintext localhost:50051 list squadscout.v1.FplDataService
