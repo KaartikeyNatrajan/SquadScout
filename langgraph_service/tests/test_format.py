@@ -55,11 +55,15 @@ def test_chance_of_playing_is_left_out_when_fpl_has_no_concerns():
 
 
 def test_player_text_is_much_shorter_than_the_json_tools_used_to_send():
-    from agent.tools import _to_json  # the JSON dump search_players returned before
+    from google.protobuf.json_format import MessageToJson
 
     response = pb.SearchPlayersResponse(players=[saka()])
+    # The JSON dump search_players used to return.
+    as_json = MessageToJson(
+        response, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
+    )
 
-    assert len(format.players(response)) < len(_to_json(response)) / 2
+    assert len(format.players(response)) < len(as_json) / 2
 
 
 def test_no_players():

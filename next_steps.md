@@ -177,9 +177,11 @@ reloaded conversation redraws the same way.
 
 ## 3. Agent tools (P2)
 
-`TOOLS` in `src/agent/tools.py` has `search_players`, `get_fixtures` and
-`get_head_to_head`. Both club tools take names and were checked live on 2026-11-29: Haiku
-calls them directly, without a `search_players` call first (~$0.0004 a question).
+`TOOLS` in `src/agent/tools.py` has `search_players`, `get_fixtures`, `get_head_to_head`
+and `get_player_form`, all checked live on 2026-11-29. The club tools take names, and
+Haiku calls them directly (~$0.0004 a question). `get_player_form` chains after
+`search_players` (3 model calls), and "How has Saka been playing?" still uses
+`search_players` only.
 
 How to add one (repeat per tool, test each before the next; `get_head_to_head` is the
 model to copy):
@@ -206,7 +208,7 @@ Planned tools (every formatter is written and unit-tested; only the tool is left
 |---|---|---|
 | `get_head_to_head(team, opponent)` - **done** | GetHeadToHead | `head_to_head` |
 | `get_fixtures(team, next_n)` - **done** | GetFixtures by `team_name` | `fixtures` |
-| `get_player_form(player_id, last_n)` | GetPlayerRecentForm | `player_form` |
+| `get_player_form(player_id, last_n)` - **done** | GetPlayerRecentForm | `player_form` |
 | `find_players(position, max_price, sort_by)` | FindPlayers | `find_players` (top 5) |
 | `get_transfer_trends(direction)` | GetTransferTrends | `transfer_trends` |
 | `get_player_news(player_id)` | GetPlayerNews | `player_news` |
@@ -235,9 +237,6 @@ Details:
   later it comes from the `users` row, item 2.)
 - Leave out `GetPlayerGameweekStats`, `GetPlayerFixtures`, `GetTeamNews` and the
   `current_squad_ids` overrides for now.
-- After `get_player_form` exists: delete `get_player_gameweek_stats` from `tools.py`, and
-  `_to_json` once nothing uses it (`tests/test_format.py` imports it for a size test;
-  change that test too).
 - Watch vLLM's budget: every tool's schema is sent on every call. After ~4 more tools,
   check input tokens with `LLM_PROVIDER=vllm` against `VLLM_CONTEXT_BUDGET_TOKENS`.
 - Optional: log the tool names per chat turn in `agent/usage.py`; today the log shows

@@ -61,6 +61,8 @@ How to work:
 - For "how is X playing" questions, search_players already returns total
   points, form (average points over recent matches), price, ownership and
   availability status. That is enough to answer.
+- Call get_player_form (with the player_id from search_players) only when the
+  user asks about recent matches, game-by-game stats, the last N gameweeks, or a trend.
 """
 
 # Small models often end a turn by announcing a lookup instead of making it.

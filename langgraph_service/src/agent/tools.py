@@ -10,7 +10,6 @@ The `squadscout.v1` imports are generated code: run `make proto` first.
 """
 
 import grpc
-from google.protobuf.json_format import MessageToJson
 from langchain_core.tools import tool
 
 from agent import format
@@ -40,16 +39,6 @@ async def close_channel() -> None:
     if _channel is not None:
         await _channel.close()
         _channel = None
-
-
-# The full protobuf message as JSON: only for small replies that format.py
-# doesn't cover yet.
-def _to_json(msg) -> str:
-    return MessageToJson(
-        msg,
-        preserving_proto_field_name=True,
-        always_print_fields_with_no_presence=True,  # keep 0 goals / 0 points visible
-    )
 
 
 def _error(action: str, err: grpc.aio.AioRpcError) -> str:
@@ -125,27 +114,32 @@ async def get_head_to_head(team: str, opponent: str) -> str:
 
 
 @tool
-async def get_player_gameweek_stats(player_id: int, gameweek: int) -> str:
-    """Get one player's stats for a single gameweek: minutes, goals, assists,
-    clean sheets, bonus, FPL points, xG and xA.
+async def get_player_form(player_id: int, last_n: int = 5) -> str:
+    """For a player's last n gameweeks, most recent first, returns: opponent, score,
+    minutes, points, goals, assists, bonus, xG/xA. Plus totals over those gameweeks.
 
-    player_id comes from search_players results.
+    Use it for questions about recent matches, game-by-game performance, the last N gameweeks,
+    or whether he's improving or dropping off. Not for general "how is he playing" questions,
+    which search_players already answers.
+
+    Arguments are: player_id from search_players results, and last_n for how many gameweeks
+    (default 5, at most 10).
     """
     try:
-        resp = await stub().GetPlayerGameweekStats(
-            pb.GetPlayerGameweekStatsRequest(player_id=player_id, gameweek=gameweek),
+        resp = await stub().GetPlayerRecentForm(
+            pb.GetPlayerRecentFormRequest(player_id=player_id, last_n=last_n),
             timeout=settings.grpc_timeout_s,
         )
-        return _to_json(resp)
+        return format.player_form(resp)
     except grpc.aio.AioRpcError as err:
-        return _error(f"fetching stats for player {player_id} in GW{gameweek}", err)
+        return _error(f"fetching recent form for player {player_id}", err)
 
 
 # TOOLS is the list the model is told about (graph.py: bind_tools and ToolNode).
-# Only expose tools the model can actually use well. get_player_gameweek_stats
-# is left out: it needs a gameweek number the model can't know, so it tempts the
-# model to promise a lookup it never makes (a recent-form tool will replace it).
+# Only expose tools the model can actually use well: arguments it can know (club
+# names; player ids from search_players results), never internal numbers it would
+# have to guess. (A per-gameweek stats tool was removed for that reason: the model
+# can't know gameweek numbers; get_player_form covers recent gameweeks instead.)
 # The tool list must not change during a conversation: it is the first part of
-# every request, so changing it would throw away Claude's prompt cache.
-# tools that take club names (get_head_to_head) don't need a search_players call first.
-TOOLS = [search_players, get_fixtures, get_head_to_head]
+# every request, so changing or reordering it throws away Claude's prompt cache.
+TOOLS = [search_players, get_fixtures, get_head_to_head, get_player_form]
